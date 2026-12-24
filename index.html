@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CloseCall — مكالماتك مغلقة حتى تأذن لها</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>CloseCall</h1>
+      <span class="tagline">مكالماتك مغلقة حتى تأذن لها</span>
+    </div>
+    <span id="topCallBadge" class="badge badge--off">المكالمات: مغلقة</span>
+  </header>
+
+  <main class="container">
+    <!-- تبويب المكالمات والمحادثات -->
+    <section id="tab-calls" class="tab-panel active">
+      <div id="callPolicyPanel" class="card"></div>
+      <div class="card">
+        <strong>المحادثات الخاصة (E2EE)</strong>
+        <p class="muted" style="margin-top:6px;">
+          هذا القسم منفصل عن الخلاصة، ويُبقي المكالمات مغلقة افتراضياً في CloseCall حتى تفعّلها أو تقبل طلب مكالمة صامتاً.
+        </p>
+      </div>
+    </section>
+
+    <!-- تبويب الخلاصة -->
+    <section id="tab-feed" class="tab-panel">
+      <form id="postForm" class="card">
+        <strong>منشور جديد (نص + صورة WebP مضغوطة)</strong>
+        <textarea id="postBody" rows="3" maxlength="1000" placeholder="اكتب منشورك هنا..." required></textarea>
+        <input id="postImage" type="file" accept="image/*" style="margin-top:8px;" />
+        <input id="postLink" type="url" placeholder="رابط خارجي اختياري (معاينة عند النقر فقط)" />
+        <div class="btn-row">
+          <button type="submit" class="primary">نشر في الخلاصة</button>
+        </div>
+      </form>
+      <div id="feedList"></div>
+    </section>
+
+    <!-- تبويب الحساب والخصوصية -->
+    <section id="tab-account" class="tab-panel">
+      <div class="card">
+        <strong>الهوية بدون إلزام رقم الهاتف</strong>
+        <p class="muted" style="margin-top:4px;">اختر معرّفك العام (@handle) للتفاعل في CloseCall دون كشف رقمك.</p>
+        <input id="handleInput" type="text" placeholder="@username" />
+        <div class="btn-row">
+          <button id="saveHandleBtn" type="button" class="primary">حفظ المعرّف</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button type="button" class="active" data-tab="tab-calls">المكالمات</button>
+    <button type="button" data-tab="tab-feed">الخلاصة</button>
+    <button type="button" data-tab="tab-account">الحساب</button>
+  </nav>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
