@@ -3,63 +3,114 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CloseCall — مكالماتك مغلقة حتى تأذن لها</title>
-  <link rel="stylesheet" href="styles.css" />
+  <title>CloseCall v3</title>
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <h1>CloseCall</h1>
-      <span class="tagline">مكالماتك مغلقة حتى تأذن لها</span>
+      <p>مكالماتك مغلقة حتى تأذن لها</p>
     </div>
-    <span id="topCallBadge" class="badge badge--off">المكالمات: مغلقة</span>
+    <span id="topStatusBadge" class="badge">المكالمات: طلب مسبق</span>
   </header>
 
   <main class="container">
-    <!-- تبويب المكالمات والمحادثات -->
+    <!-- TAB 1: CALLS -->
     <section id="tab-calls" class="tab-panel active">
-      <div id="callPolicyPanel" class="card"></div>
       <div class="card">
-        <strong>المحادثات الخاصة (E2EE)</strong>
+        <div class="card-header">
+          <h2>قفل المكالمات في CloseCall</h2>
+          <span id="cardStatusBadge" class="badge">طلب مسبق</span>
+        </div>
+        <p id="timerDisplay" class="timer-text">الانتهاء التلقائي: بدون مؤقّت</p>
+
+        <div class="btn-grid">
+          <button id="modeClosed" data-mode="closed">إغلاق (افتراضي)</button>
+          <button id="modeAllowlist" data-mode="allowlist">قائمة السماح فقط</button>
+          <button id="modeRequestFirst" data-mode="request_first" class="active">طلب إذن مسبق</button>
+          <button id="syncPolicyBtn">مزامنة الحالة</button>
+        </div>
+
+        <div class="btn-grid-3">
+          <button id="open15Btn">فتح 15 دقيقة</button>
+          <button id="open60Btn">فتح ساعة</button>
+          <button id="cancelTimerBtn">إلغاء المؤقّت</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>المحادثات الخاصة (E2EE)</h2>
         <p class="muted" style="margin-top:6px;">
           هذا القسم منفصل عن الخلاصة، ويُبقي المكالمات مغلقة افتراضياً في CloseCall حتى تفعّلها أو تقبل طلب مكالمة صامتاً.
         </p>
+        <div id="callRequestsList" style="margin-top:10px;">
+          <p class="muted">لا توجد طلبات مكالمة حالياً.</p>
+        </div>
       </div>
     </section>
 
-    <!-- تبويب الخلاصة -->
+    <!-- TAB 2: FEED -->
     <section id="tab-feed" class="tab-panel">
-      <form id="postForm" class="card">
-        <strong>منشور جديد (نص + صورة WebP مضغوطة)</strong>
-        <textarea id="postBody" rows="3" maxlength="1000" placeholder="اكتب منشورك هنا..." required></textarea>
-        <input id="postImage" type="file" accept="image/*" style="margin-top:8px;" />
-        <input id="postLink" type="url" placeholder="رابط خارجي اختياري (معاينة عند النقر فقط)" />
-        <div class="btn-row">
-          <button type="submit" class="primary">نشر في الخلاصة</button>
+      <div class="card">
+        <h2>نشر في الخلاصة (مع ضغط WebP)</h2>
+        <textarea id="postText" placeholder="اكتب منشوراً قصيراً..."></textarea>
+        <div class="btn-grid">
+          <label class="file-label" for="postImageInput">إرفاق صورة (تُضغط WebP)</label>
+          <input id="postImageInput" type="file" accept="image/*" class="hidden" />
+          <button id="publishPostBtn" class="primary">نشر الآن</button>
         </div>
-      </form>
-      <div id="feedList"></div>
+        <p id="imageInfo" class="muted"></p>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>المنشورات</h2>
+          <button id="refreshFeedBtn" style="padding:6px 10px;font-size:0.8rem;">تحديث</button>
+        </div>
+        <div id="feedList">
+          <p class="muted">لا توجد منشورات بعد.</p>
+        </div>
+      </div>
     </section>
 
-    <!-- تبويب الحساب والخصوصية -->
+    <!-- TAB 3: ACCOUNT -->
     <section id="tab-account" class="tab-panel">
       <div class="card">
-        <strong>الهوية بدون إلزام رقم الهاتف</strong>
-        <p class="muted" style="margin-top:4px;">اختر معرّفك العام (@handle) للتفاعل في CloseCall دون كشف رقمك.</p>
-        <input id="handleInput" type="text" placeholder="@username" />
-        <div class="btn-row">
-          <button id="saveHandleBtn" type="button" class="primary">حفظ المعرّف</button>
+        <h2>الحساب والربط السحابي (Supabase)</h2>
+        <div id="authStatus" class="status-bar" style="margin-top:8px;margin-bottom:12px;">
+          وضع محلي (سجّل الدخول للمزامنة السحابية)
+        </div>
+
+        <div id="authForms">
+          <label class="muted">البريد الإلكتروني</label>
+          <input id="emailInput" type="email" placeholder="you@example.com" />
+          <label class="muted">كلمة المرور</label>
+          <input id="passwordInput" type="password" placeholder="6 أحرف على الأقل" />
+          <label class="muted">الاسم المعروض (للتسجيل الجديد)</label>
+          <input id="displayNameInput" type="text" placeholder="اسمك" />
+          <label class="muted">المعرّف @handle (للتسجيل الجديد)</label>
+          <input id="handleInput" type="text" placeholder="malek_gabes" />
+          <div class="btn-grid">
+            <button id="signInBtn" class="primary">تسجيل الدخول</button>
+            <button id="signUpBtn">إنشاء حساب</button>
+          </div>
+        </div>
+
+        <div id="signedInPanel" class="hidden">
+          <p id="userEmailText" class="muted" style="margin-bottom:10px;"></p>
+          <button id="signOutBtn" class="danger" style="width:100%;">تسجيل الخروج</button>
         </div>
       </div>
     </section>
   </main>
 
   <nav class="bottom-nav">
-    <button type="button" class="active" data-tab="tab-calls">المكالمات</button>
-    <button type="button" data-tab="tab-feed">الخلاصة</button>
-    <button type="button" data-tab="tab-account">الحساب</button>
+    <button class="nav-btn active" data-tab="calls">المكالمات</button>
+    <button class="nav-btn" data-tab="feed">الخلاصة</button>
+    <button class="nav-btn" data-tab="account">الحساب</button>
   </nav>
 
-  <script type="module" src="app.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>

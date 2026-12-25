@@ -1,14 +1,14 @@
-# CloseCall (GitHub Pages Flat Edition)
+# CloseCall v3 (Supabase Connected)
 
-> **Your calls stay closed until you open them** — مكالماتك مغلقة حتى تأذن لها.
+## محتويات الحزمة
+- `index.html`: الواجهة الرئيسية (عربي RTL، متوافقة مع الهاتف وGitHub Pages).
+- `styles.css`: التصميم الداكن المتجاوب.
+- `supabase-config.js`: إعدادات الاتصال العامة بـ Supabase (`url` و `publishableKey`).
+- `supabase-client.js`: وحدة الاتصال بـ Auth وقاعدة البيانات وRealtime وStorage.
+- `app.js`: منطق التطبيق الكامل مع دعم العمل المحلي عند عدم تسجيل الدخول.
+- `storage-policies.sql`: سكربت سياسات التخزين لحاويتي `post-images` و `voice-comments`.
 
-حزمة مسطّحة بالكامل (بدون مجلدات فرعية) جاهزة للرفع المباشر إلى جذر مستودع **GitHub Pages** أو مجلد واحد في **Acode**.
-
-## الملفات (جميعها في نفس المستوى)
-- `index.html` — الواجهة الرئيسية (مرتبطة بـ `styles.css` و`app.js` مباشرة).
-- `styles.css` — تنسيق الهوية الداكنة المتجاوبة مع الهواتف.
-- `app.js` — منطق الواجهة، التبويبات، الخلاصة، وتسجيل الصوت.
-- `call-policy.js` — منطق قفل المكالمات (`off` / `allowlist` / `request`) والمؤقّت التلقائي.
-- `media.js` — ضغط الصور إلى `WebP` ومسجل الصوت القصير (≤ 30 ثانية).
-- `storage.js` — التخزين المحلي المؤقت.
-- `schema.sql` — جداول Supabase وسياسات RLS للمرحلة القادمة.
+## خطوات التفعيل
+1. افتح **Supabase SQL Editor** في مشروع `closecall-backend` ونفّذ محتوى `storage-policies.sql`.
+2. ارفع جميع الملفات (ما عدا `storage-policies.sql` إن أردت) إلى جذر مستودع `closecall` في GitHub Pages.
+3. افتح التطبيق في المتصفح مع `?v=3` وجرّب إنشاء حساب وتسجيل الدخول من تبويب **الحساب**.

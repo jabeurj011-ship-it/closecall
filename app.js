@@ -1,225 +1,340 @@
-import { CALL_POLICIES, buildPolicyUpdate, getEffectiveCallPolicy, labelForPolicy } from './call-policy.js';
-import { compressImageToWebP, ShortVoiceRecorder } from './media.js';
-import { loadHandle, saveHandle, loadCallPolicy, saveCallPolicy, loadPosts, savePosts } from './storage.js';
+// CloseCall v3 - Main Client Application
+import { SUPABASE_CONFIG } from './supabase-config.js';
+import {
+  supabase,
+  getSession,
+  signInWithEmail,
+  signUpWithEmail,
+  signOut,
+  fetchCallPolicy,
+  saveCallPolicy,
+  uploadFile,
+  fetchCallRequests,
+  subscribeCallRequests
+} from './supabase-client.js';
 
-let currentHandle = loadHandle();
-let callPolicyRow = loadCallPolicy();
-let posts = loadPosts();
-let activeRecorder = null;
-let recordingPostId = null;
+const MODE_LABELS = {
+  closed: 'إغلاق (افتراضي)',
+  allowlist: 'قائمة السماح فقط',
+  request_first: 'طلب مسبق'
+};
 
-// عناصر الواجهة
-const topBadge = document.getElementById('topCallBadge');
-const callPanel = document.getElementById('callPolicyPanel');
+let currentUser = null;
+let currentMode = localStorage.getItem('cc_mode') || 'request_first';
+let tempOpenUntil = localStorage.getItem('cc_timer') || null;
+let selectedImageBlob = null;
+let callChannel = null;
+
+// UI References
+const topBadge = document.getElementById('topStatusBadge');
+const cardBadge = document.getElementById('cardStatusBadge');
+const timerDisplay = document.getElementById('timerDisplay');
+const authStatus = document.getElementById('authStatus');
+const authForms = document.getElementById('authForms');
+const signedInPanel = document.getElementById('signedInPanel');
+const userEmailText = document.getElementById('userEmailText');
+const callRequestsList = document.getElementById('callRequestsList');
 const feedList = document.getElementById('feedList');
-const postForm = document.getElementById('postForm');
-const handleInput = document.getElementById('handleInput');
-const saveHandleBtn = document.getElementById('saveHandleBtn');
+const imageInfo = document.getElementById('imageInfo');
 
-// التنقل بين التبويبات
-document.querySelectorAll('.bottom-nav button').forEach((btn) => {
+// Navigation Tabs
+document.querySelectorAll('.nav-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     const target = btn.dataset.tab;
-    document.querySelectorAll('.bottom-nav button').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
-    document.getElementById(target).classList.add('active');
+    document.getElementById(`tab-${target}`).classList.add('active');
   });
 });
 
-// تحديث شارة حالة المكالمات العلوية ولوحة التحكم
-function renderCallPolicy() {
-  const { policy } = getEffectiveCallPolicy(callPolicyRow);
-  const label = labelForPolicy(policy);
-  topBadge.className = `badge badge--${policy}`;
-  topBadge.textContent = `المكالمات: ${label}`;
+function renderPolicyUI() {
+  const now = Date.now();
+  const timerActive = tempOpenUntil && new Date(tempOpenUntil).getTime() > now;
 
-  const expiresLabel = callPolicyRow.call_expires_at
-    ? new Date(callPolicyRow.call_expires_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    : 'بدون مؤقّت';
+  const badgeText = timerActive ? 'مفتوح مؤقتاً' : (MODE_LABELS[currentMode] || 'طلب مسبق');
+  topBadge.textContent = `المكالمات: ${badgeText}`;
+  cardBadge.textContent = badgeText;
 
-  callPanel.innerHTML = `
-    <div class="card-header">
-      <strong>قفل المكالمات في CloseCall</strong>
-      <span class="badge badge--${policy}">${label}</span>
-    </div>
-    <p class="muted">الانتهاء التلقائي: ${expiresLabel}</p>
-    <div class="btn-row">
-      <button type="button" data-policy="${CALL_POLICIES.OFF}">إغلاق (افتراضي)</button>
-      <button type="button" data-policy="${CALL_POLICIES.ALLOWLIST}">قائمة السماح فقط</button>
-      <button type="button" data-policy="${CALL_POLICIES.REQUEST}">طلب إذن مسبق</button>
-    </div>
-    <div class="btn-row">
-      <button type="button" data-mins="15">فتح 15 دقيقة</button>
-      <button type="button" data-mins="60">فتح ساعة</button>
-      <button type="button" data-mins="0">إلغاء المؤقّت</button>
-    </div>
-  `;
-
-  callPanel.querySelectorAll('[data-policy]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const next = btn.dataset.policy;
-      const mins = next === CALL_POLICIES.OFF ? null : 15;
-      callPolicyRow = buildPolicyUpdate(next, mins);
-      saveCallPolicy(callPolicyRow);
-      renderCallPolicy();
-    });
-  });
-
-  callPanel.querySelectorAll('[data-mins]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const mins = Number(btn.dataset.mins);
-      const active = policy === CALL_POLICIES.OFF ? CALL_POLICIES.REQUEST : policy;
-      callPolicyRow = buildPolicyUpdate(active, mins || null);
-      saveCallPolicy(callPolicyRow);
-      renderCallPolicy();
-    });
-  });
-}
-
-// عرض الخلاصة (Fil d'actualité)
-function renderFeed() {
-  feedList.innerHTML = '';
-  posts.forEach((post) => {
-    const card = document.createElement('article');
-    card.className = 'card';
-    const dateLabel = new Date(post.createdAt).toLocaleString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      day: '2-digit',
-      month: '2-digit'
-    });
-
-    card.innerHTML = `
-      <div class="card-header">
-        <strong>${escapeHtml(post.author)}</strong>
-        <span class="muted">${dateLabel}</span>
-      </div>
-      <p>${escapeHtml(post.body)}</p>
-      ${post.imageUrl ? `<img class="post-image" loading="lazy" src="${post.imageUrl}" alt="صورة المنشور" />` : ''}
-      ${post.externalLink ? `
-        <div class="external-card">
-          رابط خارجي (لا يُحمَّل تلقائياً لحماية الخصوصية):
-          <button type="button" class="open-ext" data-url="${escapeAttr(post.externalLink)}">فتح الرابط</button>
-        </div>` : ''}
-      <div class="btn-row">
-        <button type="button" class="primary rec-btn" data-id="${post.id}">
-          ${recordingPostId === post.id ? 'إيقاف التسجيل...' : '🎙 تعليق صوتي (≤30ث)'}
-        </button>
-      </div>
-      <div class="voice-list">
-        ${post.voiceComments.map((vc) => `
-          <div class="voice-item">
-            <div class="card-header" style="margin-bottom:4px">
-              <strong>${escapeHtml(vc.author)}</strong>
-              <span class="muted">${vc.durationSeconds}ث • ${vc.sizeKB}KB</span>
-            </div>
-            <audio controls preload="none" src="${vc.audioUrl}"></audio>
-          </div>
-        `).join('')}
-      </div>
-    `;
-
-    const extBtn = card.querySelector('.open-ext');
-    if (extBtn) {
-      extBtn.addEventListener('click', () => {
-        window.open(extBtn.dataset.url, '_blank', 'noopener,noreferrer');
-      });
+  topBadge.className = 'badge';
+  cardBadge.className = 'badge';
+  if (timerActive) {
+    topBadge.classList.add('open');
+    cardBadge.classList.add('open');
+    const mins = Math.max(1, Math.ceil((new Date(tempOpenUntil).getTime() - now) / 60000));
+    timerDisplay.textContent = `الانتهاء التلقائي: بعد ${mins} دقيقة`;
+  } else {
+    tempOpenUntil = null;
+    localStorage.removeItem('cc_timer');
+    if (currentMode === 'closed') {
+      topBadge.classList.add('closed');
+      cardBadge.classList.add('closed');
     }
-
-    const recBtn = card.querySelector('.rec-btn');
-    recBtn.addEventListener('click', async () => {
-      if (activeRecorder && recordingPostId === post.id) {
-        activeRecorder.stop();
-        return;
-      }
-      if (activeRecorder) {
-        activeRecorder.stop();
-      }
-      try {
-        recordingPostId = post.id;
-        activeRecorder = new ShortVoiceRecorder({
-          maxSeconds: 30,
-          onTick: (sec) => {
-            recBtn.textContent = `⏹ إيقاف (${sec}/30ث)`;
-          },
-          onStop: ({ url, durationSeconds, sizeKB }) => {
-            post.voiceComments.unshift({
-              id: crypto.randomUUID(),
-              author: currentHandle,
-              audioUrl: url,
-              durationSeconds,
-              sizeKB
-            });
-            savePosts(posts);
-            activeRecorder = null;
-            recordingPostId = null;
-            renderFeed();
-          }
-        });
-        await activeRecorder.start();
-      } catch (err) {
-        activeRecorder = null;
-        recordingPostId = null;
-        alert(err.message || 'تعذّر بدء تسجيل الصوت');
-        renderFeed();
-      }
-    });
-
-    feedList.appendChild(card);
-  });
-}
-
-// نشر منشور جديد مع ضغط الصورة إلى WebP
-postForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const body = document.getElementById('postBody').value.trim();
-  const externalLink = document.getElementById('postLink').value.trim();
-  const imageInput = document.getElementById('postImage');
-
-  if (!body) return;
-
-  let imageUrl = null;
-  if (imageInput.files && imageInput.files[0]) {
-    const compressed = await compressImageToWebP(imageInput.files[0], { maxWidth: 1080, quality: 0.72 });
-    imageUrl = compressed.dataUrl;
+    timerDisplay.textContent = 'الانتهاء التلقائي: بدون مؤقّت';
   }
 
-  posts.unshift({
-    id: crypto.randomUUID(),
-    author: currentHandle,
-    body,
-    imageUrl,
-    externalLink: externalLink || null,
-    createdAt: new Date().toISOString(),
-    voiceComments: []
+  document.querySelectorAll('[data-mode]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.mode === currentMode);
   });
-  savePosts(posts);
-  postForm.reset();
-  renderFeed();
+}
+
+async function applyPolicy(mode, timerIso = tempOpenUntil) {
+  currentMode = mode;
+  tempOpenUntil = timerIso;
+  localStorage.setItem('cc_mode', currentMode);
+  if (tempOpenUntil) localStorage.setItem('cc_timer', tempOpenUntil);
+  else localStorage.removeItem('cc_timer');
+  renderPolicyUI();
+
+  if (currentUser) {
+    try {
+      await saveCallPolicy(currentUser.id, currentMode, tempOpenUntil);
+    } catch (err) {
+      console.warn('Policy sync warning:', err.message);
+    }
+  }
+}
+
+document.querySelectorAll('[data-mode]').forEach((btn) => {
+  btn.addEventListener('click', () => applyPolicy(btn.dataset.mode, null));
 });
 
-// حفظ اسم المستخدم (@handle)
-handleInput.value = currentHandle;
-saveHandleBtn.addEventListener('click', () => {
-  const val = handleInput.value.trim();
-  if (!val) return;
-  currentHandle = val.startsWith('@') ? val : `@${val}`;
-  handleInput.value = currentHandle;
-  saveHandle(currentHandle);
-  alert('تم تحديث اسم المستخدم في CloseCall');
+document.getElementById('open15Btn').addEventListener('click', () => {
+  applyPolicy(currentMode, new Date(Date.now() + 15 * 60000).toISOString());
 });
+
+document.getElementById('open60Btn').addEventListener('click', () => {
+  applyPolicy(currentMode, new Date(Date.now() + 60 * 60000).toISOString());
+});
+
+document.getElementById('cancelTimerBtn').addEventListener('click', () => {
+  applyPolicy(currentMode, null);
+});
+
+document.getElementById('syncPolicyBtn').addEventListener('click', async () => {
+  if (!currentUser) {
+    alert('سجّل الدخول من تبويب الحساب لمزامنة حالتك مع Supabase.');
+    return;
+  }
+  const policy = await fetchCallPolicy(currentUser.id);
+  if (policy) {
+    currentMode = policy.mode;
+    tempOpenUntil = policy.temp_open_until;
+    renderPolicyUI();
+  }
+});
+
+// Image compression to WebP
+async function compressToWebP(file, maxWidth = 1080, quality = 0.78) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxWidth / img.width);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error('Compression failed'))),
+        'image/webp',
+        quality
+      );
+    };
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+document.getElementById('postImageInput').addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    selectedImageBlob = await compressToWebP(file);
+    const kb = Math.round(selectedImageBlob.size / 1024);
+    imageInfo.textContent = `تم ضغط الصورة بنجاح (WebP): ${kb} KB`;
+  } catch (err) {
+    selectedImageBlob = null;
+    imageInfo.textContent = 'تعذر ضغط الصورة.';
+  }
+});
+
+// Feed
+async function loadFeed() {
+  if (!currentUser) {
+    const localPosts = JSON.parse(localStorage.getItem('cc_posts') || '[]');
+    renderFeed(localPosts);
+    return;
+  }
+  const { data, error } = await supabase
+    .from('posts')
+    .select('id, body, image_url, created_at')
+    .order('created_at', { ascending: false })
+    .limit(25);
+  if (!error && data) renderFeed(data);
+}
+
+function renderFeed(posts) {
+  if (!posts.length) {
+    feedList.innerHTML = '<p class="muted">لا توجد منشورات بعد.</p>';
+    return;
+  }
+  feedList.innerHTML = posts
+    .map(
+      (p) => `
+      <div class="post-item">
+        <p>${escapeHtml(p.body || '')}</p>
+        ${p.image_url ? `<img src="${escapeHtml(p.image_url)}" alt="صورة منشور" loading="lazy" />` : ''}
+        <p class="muted" style="font-size:0.74rem;margin-top:6px;">
+          ${new Date(p.created_at).toLocaleString('ar-TN')}
+        </p>
+      </div>`
+    )
+    .join('');
+}
 
 function escapeHtml(str) {
-  return String(str).replace(/[&<>"']/g, (m) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[m]));
+  return String(str)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
 }
 
-function escapeAttr(str) {
-  return String(str).replace(/"/g, '&quot;');
+document.getElementById('publishPostBtn').addEventListener('click', async () => {
+  const body = document.getElementById('postText').value.trim();
+  if (!body && !selectedImageBlob) return;
+
+  if (!currentUser) {
+    const localPosts = JSON.parse(localStorage.getItem('cc_posts') || '[]');
+    localPosts.unshift({
+      body,
+      image_url: selectedImageBlob ? URL.createObjectURL(selectedImageBlob) : null,
+      created_at: new Date().toISOString()
+    });
+    localStorage.setItem('cc_posts', JSON.stringify(localPosts));
+    document.getElementById('postText').value = '';
+    selectedImageBlob = null;
+    imageInfo.textContent = '';
+    renderFeed(localPosts);
+    return;
+  }
+
+  try {
+    let imageUrl = null;
+    if (selectedImageBlob) {
+      const path = `${currentUser.id}/${Date.now()}.webp`;
+      imageUrl = await uploadFile(
+        SUPABASE_CONFIG.buckets.postImages,
+        path,
+        selectedImageBlob,
+        'image/webp'
+      );
+    }
+    const { error } = await supabase.from('posts').insert({
+      author_id: currentUser.id,
+      body,
+      image_url: imageUrl
+    });
+    if (error) throw error;
+    document.getElementById('postText').value = '';
+    selectedImageBlob = null;
+    imageInfo.textContent = 'تم النشر في Supabase بنجاح.';
+    await loadFeed();
+  } catch (err) {
+    alert(`خطأ في النشر: ${err.message}`);
+  }
+});
+
+document.getElementById('refreshFeedBtn').addEventListener('click', loadFeed);
+
+// Call requests realtime
+async function loadCallRequests() {
+  if (!currentUser) {
+    callRequestsList.innerHTML = '<p class="muted">سجّل الدخول لعرض طلبات المكالمة الصامتة.</p>';
+    return;
+  }
+  const items = await fetchCallRequests(currentUser.id);
+  if (!items.length) {
+    callRequestsList.innerHTML = '<p class="muted">لا توجد طلبات مكالمة حالياً.</p>';
+    return;
+  }
+  callRequestsList.innerHTML = items
+    .map(
+      (r) => `
+      <div class="post-item">
+        <p><strong>الحالة:</strong> ${escapeHtml(r.status || 'pending')}</p>
+        <p class="muted" style="font-size:0.78rem;">${new Date(r.created_at).toLocaleString('ar-TN')}</p>
+      </div>`
+    )
+    .join('');
 }
 
-// تشغيل أولي
-renderCallPolicy();
-renderFeed();
+// Auth UI
+function updateAuthUI(session) {
+  currentUser = session?.user ?? null;
+  if (currentUser) {
+    authStatus.textContent = 'متصل سحابياً بـ Supabase (closecall-backend)';
+    authForms.classList.add('hidden');
+    signedInPanel.classList.remove('hidden');
+    userEmailText.textContent = `الحساب: ${currentUser.email}`;
+    fetchCallPolicy(currentUser.id).then((p) => {
+      if (p) {
+        currentMode = p.mode;
+        tempOpenUntil = p.temp_open_until;
+        renderPolicyUI();
+      }
+    });
+    loadFeed();
+    loadCallRequests();
+    if (callChannel) supabase.removeChannel(callChannel);
+    callChannel = subscribeCallRequests(currentUser.id, () => loadCallRequests());
+  } else {
+    authStatus.textContent = 'وضع محلي (سجّل الدخول للمزامنة السحابية)';
+    authForms.classList.remove('hidden');
+    signedInPanel.classList.add('hidden');
+    if (callChannel) {
+      supabase.removeChannel(callChannel);
+      callChannel = null;
+    }
+    loadFeed();
+    loadCallRequests();
+  }
+}
+
+document.getElementById('signInBtn').addEventListener('click', async () => {
+  const email = document.getElementById('emailInput').value.trim();
+  const password = document.getElementById('passwordInput').value;
+  try {
+    const data = await signInWithEmail(email, password);
+    updateAuthUI(data.session);
+  } catch (err) {
+    alert(`فشل تسجيل الدخول: ${err.message}`);
+  }
+});
+
+document.getElementById('signUpBtn').addEventListener('click', async () => {
+  const email = document.getElementById('emailInput').value.trim();
+  const password = document.getElementById('passwordInput').value;
+  const displayName = document.getElementById('displayNameInput').value.trim();
+  const handle = document.getElementById('handleInput').value.trim();
+  try {
+    const data = await signUpWithEmail(email, password, displayName, handle);
+    alert('تم إنشاء الحساب! إذا كان تأكيد البريد مفعلاً، افتح رسالة التأكيد.');
+    if (data.session) updateAuthUI(data.session);
+  } catch (err) {
+    alert(`فشل إنشاء الحساب: ${err.message}`);
+  }
+});
+
+document.getElementById('signOutBtn').addEventListener('click', async () => {
+  await signOut();
+  updateAuthUI(null);
+});
+
+// Init
+renderPolicyUI();
+setInterval(renderPolicyUI, 30000);
+getSession().then(updateAuthUI);
+supabase.auth.onAuthStateChange((_event, session) => updateAuthUI(session));
