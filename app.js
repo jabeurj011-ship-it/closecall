@@ -1,8 +1,10 @@
-// CloseCall v3 - Main Client Application
+// CloseCall v3.1 - Main Client Application (with Google OAuth)
 import { SUPABASE_CONFIG } from './supabase-config.js';
 import {
   supabase,
   getSession,
+  ensureUserProfile,
+  signInWithGoogle,
   signInWithEmail,
   signUpWithEmail,
   signOut,
@@ -272,20 +274,24 @@ async function loadCallRequests() {
 }
 
 // Auth UI
-function updateAuthUI(session) {
+async function updateAuthUI(session) {
   currentUser = session?.user ?? null;
   if (currentUser) {
     authStatus.textContent = 'متصل سحابياً بـ Supabase (closecall-backend)';
     authForms.classList.add('hidden');
     signedInPanel.classList.remove('hidden');
     userEmailText.textContent = `الحساب: ${currentUser.email}`;
-    fetchCallPolicy(currentUser.id).then((p) => {
+    try {
+      await ensureUserProfile(currentUser);
+      const p = await fetchCallPolicy(currentUser.id);
       if (p) {
         currentMode = p.mode;
         tempOpenUntil = p.temp_open_until;
         renderPolicyUI();
       }
-    });
+    } catch (err) {
+      console.warn('Profile sync warning:', err.message);
+    }
     loadFeed();
     loadCallRequests();
     if (callChannel) supabase.removeChannel(callChannel);
@@ -302,6 +308,14 @@ function updateAuthUI(session) {
     loadCallRequests();
   }
 }
+
+document.getElementById('googleSignInBtn').addEventListener('click', async () => {
+  try {
+    await signInWithGoogle();
+  } catch (err) {
+    alert(`تعذر فتح تسجيل الدخول عبر Google: ${err.message}`);
+  }
+});
 
 document.getElementById('signInBtn').addEventListener('click', async () => {
   const email = document.getElementById('emailInput').value.trim();

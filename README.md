@@ -1,14 +1,13 @@
-# CloseCall v3 (Supabase Connected)
+# CloseCall v3.1 (Supabase + Google Sign-In)
 
-## محتويات الحزمة
-- `index.html`: الواجهة الرئيسية (عربي RTL، متوافقة مع الهاتف وGitHub Pages).
-- `styles.css`: التصميم الداكن المتجاوب.
-- `supabase-config.js`: إعدادات الاتصال العامة بـ Supabase (`url` و `publishableKey`).
-- `supabase-client.js`: وحدة الاتصال بـ Auth وقاعدة البيانات وRealtime وStorage.
-- `app.js`: منطق التطبيق الكامل مع دعم العمل المحلي عند عدم تسجيل الدخول.
-- `storage-policies.sql`: سكربت سياسات التخزين لحاويتي `post-images` و `voice-comments`.
+## الجديد في هذا التحديث
+- إضافة زر **المتابعة بحساب Google** (`signInWithGoogle`) في تبويب **الحساب**.
+- إنشاء `profiles` و `user_call_policies` تلقائياً عند أول دخول عبر Google.
+- الحفاظ على خيار البريد الإلكتروني وكلمة المرور كبديل احتياطي.
 
-## خطوات التفعيل
-1. افتح **Supabase SQL Editor** في مشروع `closecall-backend` ونفّذ محتوى `storage-policies.sql`.
-2. ارفع جميع الملفات (ما عدا `storage-policies.sql` إن أردت) إلى جذر مستودع `closecall` في GitHub Pages.
-3. افتح التطبيق في المتصفح مع `?v=3` وجرّب إنشاء حساب وتسجيل الدخول من تبويب **الحساب**.
+## تفعيل Google OAuth في Supabase (مرة واحدة)
+1. من **Supabase** اذهب إلى **Authentication → Providers → Google**.
+2. فعّل الخيار (**Enable Sign in with Google**).
+3. أضف **Client ID** و **Client Secret** من **Google Cloud Console**.
+4. داخل **Google Cloud Console** أضف هذا الرابط في **Authorized redirect URIs**:
+   `https://kdpmzahqtqppigxveghz.supabase.co/auth/v1/callback`
